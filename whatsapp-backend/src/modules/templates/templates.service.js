@@ -64,12 +64,14 @@ function cleanTemplatePayload(userId, payload) {
   if (next.attachment === null || next.attachments === null) return next;
   if (attachments.length === 0) return next;
 
-  const expectedPrefix = `templates/${userId}/`;
+  // Uploads are stored under documents/whatsapp/templates/<userId>/ (see template-storage.service.js).
+  // The legacy templates/<userId>/ prefix is still accepted for older templates.
+  const allowedPrefixes = [`documents/whatsapp/templates/${userId}/`, `templates/${userId}/`];
   for (const attachment of attachments) {
     if (env.awsS3BucketName && attachment.bucket !== env.awsS3BucketName) {
       throw new ApiError(400, "Template attachment bucket is invalid");
     }
-    if (!attachment.key?.startsWith(expectedPrefix)) {
+    if (!allowedPrefixes.some((prefix) => attachment.key?.startsWith(prefix))) {
       throw new ApiError(400, "Template attachment does not belong to this user");
     }
   }
