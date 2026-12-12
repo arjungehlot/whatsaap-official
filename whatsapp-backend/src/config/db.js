@@ -13,6 +13,7 @@ import { OutboundMessageLogModel } from "../models/OutboundMessageLog.js";
 import { OutboundMessageBatchModel } from "../models/OutboundMessageBatch.js";
 import { SenderReplacementAuditModel } from "../models/SenderReplacementAudit.js";
 import { UserModel } from "../models/User.js";
+import { ContactModel } from "../models/Contact.js";
 import { normalizeWhatsAppPhone } from "../modules/whatsapp/whatsapp.phone.js";
 import { generateChannelId } from "../modules/whatsapp/whatsapp.channel-id.js";
 import { LEGACY_SENDER_IDENTITY_MESSAGE } from "../modules/whatsapp/whatsapp.sender-identity.js";
@@ -21,6 +22,20 @@ async function dropIndexIfExists(collection, name) {
   const indexes = await collection.indexes().catch(() => []);
   if (!indexes.some((index) => index.name === name)) return;
   await collection.dropIndex(name);
+}
+
+// Contacts must be unique per user only ({ userId, normalizedPhone }). Older databases can still hold
+// a stale unique index (for example on phone or normalizedPhone alone) that makes a new contact fail
+// with "already exists" because another user, or a leftover record, has the same number.
+async function migrateContactIndexes() {
+  const keepName = "userId_1_normalizedPhone_1";
+  const indexes = await ContactModel.collection.indexes().catch(() => []);
+  for (const index of indexes) {
+    if (index.name === "_id_" || index.name === keepName || !index.unique) continue;
+    console.warn(`Dropping stale unique contacts index: ${index.name}`);
+    await ContactModel.collection.dropIndex(index.name).catch(() => {});
+  }
+  await ContactModel.createIndexes();
 }
 
 async function migrateUserIndexes() {
@@ -195,6 +210,7 @@ export async function connectDatabase() {
   mongoose.set("strictQuery", true);
   await mongoose.connect(env.mongoUri);
   await migrateUserIndexes();
+  await migrateContactIndexes();
   await migrateInboxIndexes();
   await migrateWhatsAppAccountPhoneIndex();
   await migrateInboxVisibilityBoundaries();
